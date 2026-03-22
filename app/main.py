@@ -7,7 +7,8 @@ from fastapi.responses import JSONResponse
 
 from app.config import get_settings
 from app.logging import configure_logging
-from app.routes.analyze import router as analyze_router
+from app.routes.v1.analyze import router as v1_analyze_router
+from app.schemas import HealthResponse
 
 
 def create_app() -> FastAPI:
@@ -22,11 +23,11 @@ def create_app() -> FastAPI:
         yield
 
     app = FastAPI(title="Resume Agent API", version="0.1.0", lifespan=lifespan)
-    app.include_router(analyze_router)
+    app.include_router(v1_analyze_router, prefix="/v1")
 
-    @app.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok"}
+    @app.get("/health", response_model=HealthResponse)
+    def health() -> HealthResponse:
+        return HealthResponse(status="ok")
 
     @app.middleware("http")
     async def request_logging(request: Request, call_next):  # type: ignore[no-untyped-def]

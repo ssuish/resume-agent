@@ -35,3 +35,8 @@ class AnalyzeResponse(BaseModel):
     gaps: Gaps
     status: OutcomeStatus
     match_tier: MatchTier
+
+
+class HealthResponse(BaseModel):
+    status: str = Field(..., pattern="^ok$")
+

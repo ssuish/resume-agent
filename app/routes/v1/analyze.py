@@ -4,6 +4,7 @@ from app.agent.gap_analyzer import GapAnalyzer
 from app.config import Settings, get_settings
 from app.schemas import AnalyzeRequest, AnalyzeResponse
 
+# Mounted in app.main with prefix="/v1" → POST /v1/analyze
 router = APIRouter(prefix="/analyze", tags=["analyze"])
 analyzer = GapAnalyzer()
 
