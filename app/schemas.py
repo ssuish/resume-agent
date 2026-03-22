@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from enum import Enum
 
 
 class AnalyzeRequest(BaseModel):
@@ -9,7 +10,11 @@ class AnalyzeRequest(BaseModel):
 class Gaps(BaseModel):
     technical_skills: list[str] = Field(default_factory=list)
     experience: list[str] = Field(default_factory=list)
+
+    # Optional sections
     soft_skills: list[str] = Field(default_factory=list)
+    education: list[str] = Field(default_factory=list)
+    certification: list[str] = Field(default_factory=list)
 
 
 class AnalyzeResponse(BaseModel):
