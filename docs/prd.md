@@ -17,7 +17,16 @@
 ## **3. Functional Requirements**
 
 ### **3.1 Core Task: Gap Analysis**
-The agent must accept two string inputs (`resume_text`, `jd_text`) and return a structured analysis.
+The agent must accept two string inputs and return a structured analysis.
+
+**HTTP (MVP):** `POST` with `Content-Type: application/json` and a body containing:
+
+| Field | Description |
+| :--- | :--- |
+| `resume_text` | Required. Candidate resume as plain text. |
+| `jd_text` | Required. Target job description as plain text. |
+
+Validation and size limits match the deployed API (see `docs/api_contract.md` / OpenAPI).
 
 | Feature | Description |
 | :--- | :--- |
@@ -27,9 +36,11 @@ The agent must accept two string inputs (`resume_text`, `jd_text`) and return a 
 | **Match Scoring** | Provide a calculated match percentage (0-100%) based on the gap. |
 
 ### **3.2 Response Format**
-The endpoint **must** return a valid JSON object.
+On **`200 OK`**, the endpoint **must** return a JSON object whose top-level keys match the API schema (same order as in OpenAPI / `AnalyzeResponse`):
 
-* **`status`** — Outcome of the analysis for this request. On **`200 OK`**, this is always **`success`** (including when inputs are too sparse to score meaningfully; see `match_tier`).
+* **`match_score`** — Integer **0–100** inclusive.
+* **`gaps`** — Object with **exactly** these array keys (each value is a list of strings; use `[]` when none): `technical_skills`, `experience`, `soft_skills`, `education`, `certification`.
+* **`status`** — Request outcome. On **`200 OK`**, this is always **`success`** (including when inputs are too sparse to score meaningfully; see `match_tier`). The API schema also allows **`error`** for forward compatibility; MVP responses use **`success`** on success HTTP responses only—failures use non-2xx HTTP status codes.
 * **`match_tier`** — Qualitative match level: `strong_match`, `moderate_match`, `weak_match`, or `insufficient_data`.
 
 ```json
@@ -76,6 +87,6 @@ The endpoint **must** return a valid JSON object.
 
 ## **7. Acceptance Criteria**
 1.  **Deployment:** Accessible via a public `.a.run.app` URL.
-2.  **Functionality:** Sending a POST request with resume and JD text returns a 200 OK with the Gap Analysis JSON.
+2.  **Functionality:** Sending a `POST` with JSON `resume_text` and `jd_text` returns **200 OK** with the gap-analysis JSON (`match_score`, `gaps`, `status`, `match_tier` per §3.2).
 3.  **Code Quality:** Repository contains a `Dockerfile`, `requirements.txt`, and clear `README.md`.
 4.  **Speed:** Average response time under 10 seconds.
