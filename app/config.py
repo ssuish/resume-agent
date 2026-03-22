@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
     request_timeout_seconds: int = Field(default=30, alias="REQUEST_TIMEOUT_SECONDS")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    input_text_char_limit: int = Field(default=40000, alias="INPUT_TEXT_CHAR_LIMIT")
 
 
 @lru_cache
