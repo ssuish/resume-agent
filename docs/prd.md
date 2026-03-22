@@ -28,15 +28,22 @@ The agent must accept two string inputs (`resume_text`, `jd_text`) and return a 
 
 ### **3.2 Response Format**
 The endpoint **must** return a valid JSON object.
+
+* **`status`** — Outcome of the analysis for this request. On **`200 OK`**, this is always **`success`** (including when inputs are too sparse to score meaningfully; see `match_tier`).
+* **`match_tier`** — Qualitative match level: `strong_match`, `moderate_match`, `weak_match`, or `insufficient_data`.
+
 ```json
 {
   "match_score": 75,
   "gaps": {
     "technical_skills": ["AWS CDK", "PostgreSQL indexing"],
     "experience": ["Missing 2 years of lead experience"],
-    "soft_skills": ["Stakeholder management"]
+    "soft_skills": ["Stakeholder management"],
+    "education": [],
+    "certification": []
   },
-  "status": "success"
+  "status": "success",
+  "match_tier": "moderate_match"
 }
 ```
 
