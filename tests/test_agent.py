@@ -6,7 +6,8 @@ def test_gap_analyzer_returns_placeholder_response() -> None:
     result = analyzer.analyze("resume", "job description")
 
     assert result.match_score == 0
-    assert result.status == "not_implemented"
+    assert result.status == "success"
+    assert result.match_tier == "insufficient_data"
     assert result.gaps.technical_skills == []
     assert result.gaps.experience == []
     assert result.gaps.soft_skills == []
