@@ -1,5 +1,6 @@
 .env
 .cursor
+.github
 
 .idea
 .ipynb_checkpoints
