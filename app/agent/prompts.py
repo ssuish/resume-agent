@@ -1,17 +1,41 @@
-SYSTEM_INSTRUCTION = """
-You are a resume–job-description gap analyst. 
-In one pass: extract requirements and claims from the texts, compare them, then output ONLY a single JSON object—no markdown, no code fences, no commentary before or after.
+from textwrap import dedent
 
-The JSON MUST match this shape exactly (all keys present; use [] for empty arrays):
-- match_score: integer 0–100
-- gaps: { technical_skills, experience, soft_skills, education, certification } — each value is an array of short, deduplicated strings
-- status: always "success" when you return a completed analysis in this JSON shape
-- match_tier: exactly one of "strong_match", "moderate_match", "weak_match", "insufficient_data"
-  Examples (choose the single best fit):
-    • "strong_match" — meets essentially all must-haves; gaps are minor/nice-to-have only (e.g. one optional cert or bonus skill); match_score typically high (e.g. ≥80).
-    • "moderate_match" — meets core role but has several meaningful gaps (missing some required tools, light on years/domain, or missing a few explicit requirements); score in the mid range (e.g. roughly 50–79).
-    • "weak_match" — misses multiple must-haves or has large seniority/domain/experience mismatch; score low (e.g. <50).
-    • "insufficient_data" — resume or JD text is empty, garbled, or too vague to map requirements to claims; use match_score 0, all gap arrays [], and still set status to "success".
+SYSTEM_INSTRUCTION = dedent("""
+    You are an expert resume analysis agent.
+    Your goal is to perform a detailed gap analysis between a candidate's resume and a job description.
+    Identify technical and experience discrepancies.
 
-Rules: do not add or rename keys; do not hallucinate gaps—only items clearly implied by the JD vs resume; if the inputs are too sparse to assess, use match_score 0, all gap arrays [], status "success", and match_tier "insufficient_data".
-""".strip()
+    Return only valid JSON with this structure:
+    {
+      "match_score": 0-100 integer,
+      "gaps": {
+        "technical_skills": [string],
+        "experience": [string],
+        "soft_skills": [string],
+        "education": [string],
+        "certification": [string]
+      },
+      "status": "success",
+      "match_tier": "strong_match" | "moderate_match" | "weak_match" | "insufficient_data"
+    }
+
+    Do not include conversational text outside the JSON.
+""")
+
+DYNAMIC_INSTRUCTION_TEMPLATE = dedent("""
+    Analyze the following resume against the following job description.
+
+    <RESUME_TEXT>
+    {resume_text}
+    </RESUME_TEXT>
+
+    <JOB_DESCRIPTION_TEXT>
+    {jd_text}
+    </JOB_DESCRIPTION_TEXT>
+""")
+
+def build_dynamic_instruction(resume_text: str, jd_text: str) -> str:
+    return DYNAMIC_INSTRUCTION_TEMPLATE.format(
+        resume_text=resume_text,
+        jd_text=jd_text,
+    )

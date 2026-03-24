@@ -4,13 +4,12 @@ from app.agent.gap_analyzer import GapAnalyzer
 from app.config import Settings, get_settings
 from app.schemas import AnalyzeRequest, AnalyzeResponse
 
-# Mounted in app.main with prefix="/v1" → POST /v1/analyze
-router = APIRouter(prefix="/analyze", tags=["analyze"])
-analyzer = GapAnalyzer()
+router = APIRouter(prefix="/v1/analyze", tags=["analyze"])
+analyzer = GapAnalyzer(get_settings())
 
 
 @router.post("", response_model=AnalyzeResponse)
-def analyze(
+async def analyze(
     payload: AnalyzeRequest, settings: Settings = Depends(get_settings)
 ) -> AnalyzeResponse:
     if len(payload.resume_text) > settings.input_text_char_limit:
@@ -25,4 +24,4 @@ def analyze(
             detail=f"jd_text exceeds maximum length of {settings.input_text_char_limit}",
         )
 
-    return analyzer.analyze(payload.resume_text, payload.jd_text)
+    return await analyzer.analyze(user_id=payload.user_id, resume_text=payload.resume_text, jd_text=payload.jd_text)

@@ -16,6 +16,7 @@ class MatchTier(StrEnum):
 
 
 class AnalyzeRequest(BaseModel):
+    user_id: str = Field(..., min_length=1)
     resume_text: str = Field(..., min_length=1)
     jd_text: str = Field(..., min_length=1)
 
