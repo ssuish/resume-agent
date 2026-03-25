@@ -6,6 +6,7 @@ import sys
 from typing import Any
 from unittest.mock import AsyncMock
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,7 +17,7 @@ os.environ.setdefault("GEMINI_API_KEY", "test-key")
 
 @pytest.fixture
 def main_module(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from app.agent import gap_analyzer as gap_module
+    from app.agents.resume_agent import gap_analyzer as gap_module
 
     def _fake_init(self: Any, settings: Any) -> None:
         self.settings = settings
@@ -92,7 +93,7 @@ def test_runtime_error_handler_returns_json_500(main_module: Any) -> None:
     response = client.get("/boom")
 
     assert response.status_code == 500
-    assert response.json() == {"detail": "forced failure"}
+    assert response.json() == {"detail": "internal_error"}
 
 
 def test_openapi_includes_health_and_analyze_paths(main_module: Any) -> None:
@@ -163,7 +164,7 @@ def test_analyze_happy_path_delegates_to_analyzer(
         match_tier=MatchTier.STRONG_MATCH,
     )
     mock_analyze = AsyncMock(return_value=expected)
-    monkeypatch.setattr(analyze_route.analyzer, "analyze", mock_analyze)
+    monkeypatch.setattr(analyze_route.get_analyzer(), "analyze", mock_analyze)
 
     client = TestClient(create_app())
     payload = {"user_id": "user-123", "resume_text": "Python FastAPI", "jd_text": "Python"}
@@ -175,3 +176,29 @@ def test_analyze_happy_path_delegates_to_analyzer(
     mock_analyze.assert_awaited_once_with(
         user_id="user-123", resume_text="Python FastAPI", jd_text="Python"
     )
+
+
+def test_analyze_times_out_returns_504(main_module: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.main import create_app
+    from app.routes.v1 import analyze as analyze_route
+
+    # Keep test fast: set a low timeout for this run.
+    get_settings().request_timeout_seconds = 0
+
+    async def _slow_analyze(*args: Any, **kwargs: Any) -> AnalyzeResponse:
+        await anyio.sleep(1)
+        return AnalyzeResponse(
+            match_score=100,
+            gaps=Gaps(),
+            status=OutcomeStatus.SUCCESS,
+            match_tier=MatchTier.STRONG_MATCH,
+        )
+
+    monkeypatch.setattr(analyze_route.get_analyzer(), "analyze", _slow_analyze)
+
+    client = TestClient(create_app())
+    payload = {"user_id": "user-123", "resume_text": "Python", "jd_text": "Python"}
+    response = client.post("/v1/analyze", json=payload)
+
+    assert response.status_code == 504
+    assert response.json() == {"detail": "request_timeout"}

@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     vertex_project_id: str = Field(default="", alias="VERTEX_PROJECT_ID")
     vertex_location: str = Field(default="", alias="VERTEX_LOCATION")
 
+    rate_limit_enabled: bool = Field(default=False, alias="RATE_LIMIT_ENABLED")
+    rate_limit_rps: float = Field(default=1.0, alias="RATE_LIMIT_RPS")
+    rate_limit_burst: int = Field(default=3, alias="RATE_LIMIT_BURST")
+
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
