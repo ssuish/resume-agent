@@ -1,0 +1,14 @@
+services:
+  resume-agent:
+    build:
+      context: .
+      target: dev
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcp/adc.json
+    volumes:
+      - ./:/app
+      - ~/.config/gcloud/application_default_credentials.json:/gcp/adc.json:ro
