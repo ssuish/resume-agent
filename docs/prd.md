@@ -1,47 +1,46 @@
-# Resume Analysis Agent
+# Resume Analysis Agent — PRD (MVP)
 
-## **1. Project Overview**
-* **Goal:** Deploy a stateless AI agent that performs a targeted Gap Analysis between a candidate's resume and a job description (JD).
-* **Primary Task:** Identifying technical and experience discrepancies to aid interview prep.
-* **Timeline:** 1 Week (Development to Production).
-* **Platform:** Google Cloud Run.
+## 1. Overview
 
----
-
-## **2. User Stories**
-* **As a candidate,** I want to paste my resume and a target JD into an endpoint so that I can see exactly where my profile falls short.
-* **As an interviewer,** I want a structured JSON response of these gaps so I can focus my questions on the candidate's weak areas.
-
----
-
-## **3. Functional Requirements**
-
-### **3.1 Core Task: Gap Analysis**
-The agent must accept two string inputs and return a structured analysis.
-
-**HTTP (MVP):** `POST` with `Content-Type: application/json` and a body containing:
-
-| Field | Description |
+| | |
 | :--- | :--- |
-| `resume_text` | Required. Candidate resume as plain text. |
-| `jd_text` | Required. Target job description as plain text. |
+| **Goal** | Stateless API that compares a candidate resume to a target job description (JD) and returns structured **gaps** for interview prep. |
+| **Deploy** | Google Cloud Run |
+| **Sprint** | ~1 week to production-ready MVP |
 
-Validation and size limits match the deployed API (see `docs/api_contract.md` / OpenAPI).
+## 2. User stories
 
-| Feature | Description |
+- **Candidate:** Paste resume + JD into the API and see where the profile falls short technically and in experience.
+- **Interviewer:** Get structured JSON gaps to steer questions toward weak areas.
+
+## 3. Functional requirements
+
+### 3.1 Gap analysis
+
+**Endpoint:** `POST /v1/analyze` with `Content-Type: application/json`.
+
+| Field | Required | Description |
+| :--- | :---: | :--- |
+| `user_id` | Yes | Stable id for the ADK session stream (non-empty string). |
+| `resume_text` | Yes | Resume as plain text. |
+| `jd_text` | Yes | Job description as plain text. |
+
+No PDF/DOCX parsing in MVP. Validation and size limits match [`api_contract.md`](api_contract.md) and OpenAPI.
+
+**Behavior:** Infer JD skills/seniority vs. resume; return a **match score (0–100)**, **tier**, and **gaps** grouped by category (technical skills, experience, soft skills, education, certification).
+
+### 3.2 Success response (`200 OK`)
+
+Top-level keys (see OpenAPI / `AnalyzeResponse`):
+
+| Key | Description |
 | :--- | :--- |
-| **Input Processing** | Accept unstructured text via POST request. No complex PDF/Docx parsing (out of scope). |
-| **Skill Identification** | Identify hard skills (languages, frameworks, tools) mentioned in the JD but missing in the resume. |
-| **Seniority Check** | Compare years of experience or title levels (e.g., JD asks for "Senior," Resume shows "Junior"). |
-| **Match Scoring** | Provide a calculated match percentage (0-100%) based on the gap. |
+| `match_score` | Integer 0–100 |
+| `gaps` | Object with arrays: `technical_skills`, `experience`, `soft_skills`, `education`, `certification` (use `[]` when none) |
+| `status` | On **200**, **`success`** (schema allows `error` for future use) |
+| `match_tier` | `strong_match` \| `moderate_match` \| `weak_match` \| `insufficient_data` |
 
-### **3.2 Response Format**
-On **`200 OK`**, the endpoint **must** return a JSON object whose top-level keys match the API schema (same order as in OpenAPI / `AnalyzeResponse`):
-
-* **`match_score`** — Integer **0–100** inclusive.
-* **`gaps`** — Object with **exactly** these array keys (each value is a list of strings; use `[]` when none): `technical_skills`, `experience`, `soft_skills`, `education`, `certification`.
-* **`status`** — Request outcome. On **`200 OK`**, this is always **`success`** (including when inputs are too sparse to score meaningfully; see `match_tier`). The API schema also allows **`error`** for forward compatibility; MVP responses use **`success`** on success HTTP responses only—failures use non-2xx HTTP status codes.
-* **`match_tier`** — Qualitative match level: `strong_match`, `moderate_match`, `weak_match`, or `insufficient_data`.
+Example:
 
 ```json
 {
@@ -58,35 +57,27 @@ On **`200 OK`**, the endpoint **must** return a JSON object whose top-level keys
 }
 ```
 
----
+## 4. Stack
 
-## **4. Technical Stack**
-* **Framework:** **Agent Development Kit (ADK)** for agent logic and orchestration.
-* **Model:** **Gemini 2.5 Flash** (Optimized for speed and long-context text analysis).
-* **Backend:** **FastAPI** (Python) to wrap the ADK agent for HTTP access.
-* **Deployment:** **Docker** containerized image hosted on **Google Cloud Run**.
-* **Secrets:** Google Cloud Secret Manager for the Gemini API Key.
+- **Agent:** ADK (`root_agent` in `app/agents/resume_agent/`), invoked via Vertex AI Agent Engine.
+- **Model:** Gemini (default `gemini-2.5-flash`, overridable via `GEMINI_MODEL`).
+- **API:** FastAPI.
+- **Deploy:** Container on Cloud Run; secrets via Secret Manager where applicable.
 
----
+## 5. Production expectations
 
-## **5. Production-Ready Standards**
-* **Statelessness:** No database required. Every request is a fresh inference.
-* **Observability:** Implement basic structured logging (using `google-cloud-logging`) to track request latency and model errors.
-* **Timeout Handling:** Cloud Run timeout set to **60s** to account for Gemini's processing time on long resumes.
-* **Security:** Ensure the endpoint is accessible via HTTPS (default on Cloud Run).
+- **Stateless:** No DB; each request is an isolated analysis path (ADK may stream internally).
+- **Observability:** Structured logging (e.g. Cloud Logging) for latency and errors.
+- **Timeout:** Platform timeout above the app’s `REQUEST_TIMEOUT_SECONDS` (e.g. 60s on Cloud Run for long inputs).
+- **Transport:** HTTPS (default on Cloud Run).
 
----
+## 6. Phase 2 (out of MVP)
 
-## **6. Extensibility (Phase 2)**
-*These are documented but not part of the MVP for the 7-day sprint.*
-* **Strong/Weak Signals:** Identify "green flags" and "red flags" from the text.
-* **Critical Questions:** Generate 3 high-impact questions the candidate should prepare for.
-* **Round-Specific Suggestions:** Categorize advice into Initial, Technical, and Final rounds.
+Strong/weak signals, suggested interview questions, round-specific tips.
 
----
+## 7. Acceptance criteria
 
-## **7. Acceptance Criteria**
-1.  **Deployment:** Accessible via a public `.a.run.app` URL.
-2.  **Functionality:** Sending a `POST` with JSON `resume_text` and `jd_text` returns **200 OK** with the gap-analysis JSON (`match_score`, `gaps`, `status`, `match_tier` per §3.2).
-3.  **Code Quality:** Repository contains a `Dockerfile`, `requirements.txt`, and clear `README.md`.
-4.  **Speed:** Average response time under 10 seconds.
+1. **Deploy:** Service reachable on a public HTTPS URL (e.g. `*.run.app`).
+2. **API:** `POST /v1/analyze` with valid JSON including `user_id`, `resume_text`, and `jd_text` returns **200** with `match_score`, `gaps`, `status`, `match_tier` per §3.2.
+3. **Repo:** Runnable locally with documented env and commands in the root `README.md`; dependencies declared in `pyproject.toml` (lockfile where used).
+4. **Performance:** Typical responses within product targets (for example, under about 10 seconds on average under normal load).

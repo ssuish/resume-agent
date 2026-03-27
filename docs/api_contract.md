@@ -1,122 +1,97 @@
 # Resume Agent API contract
 
-**Service:** FastAPI app (`app.main`), title `Resume Agent API`, version `0.1.0`.
+**App:** `app.main` — **Resume Agent API** `0.1.0`.
 
-**Authoritative machine-readable spec:** OpenAPI is generated at `/openapi.json` (and interactive `/docs`). This document summarizes behavior and known gaps; where they differ, the running app and `app/schemas.py` win until this file is updated.
+**Source of truth:** `/openapi.json` and `/docs` on a running instance. If this file disagrees with code, prefer `app/schemas.py` and route handlers until docs are updated.
 
-**Content type:** JSON unless noted. `POST /analyze` expects `Content-Type: application/json`.
+**Versioning:** Analyze lives at **`POST /v1/analyze`**. OpenAPI `0.1.0` is the release bundle, not the URL prefix.
 
-**Authentication (MVP):** The API is intended to be called over **HTTPS** with **no application-level API keys or IAM headers**. Rate limiting and abuse protection, if needed, are expected at the platform or API gateway.
+**Auth (MVP):** HTTPS, no app-level API keys. Optional per-instance rate limiting via env; stricter controls at gateway if public.
 
 ---
 
-## Configuration (environment)
+## Configuration
 
 | Variable | Role | Default |
 |----------|------|---------|
-| `GEMINI_API_KEY` | Required for app startup (except when `PYTEST_CURRENT_TEST` is set). | empty |
-| `GEMINI_MODEL` | Model id for future analyzer integration. | `gemini-2.5-flash` |
-| `REQUEST_TIMEOUT_SECONDS` | Declared in settings; **not yet wired** to outbound calls. | `30` |
-| `INPUT_TEXT_CHAR_LIMIT` | Max length per `resume_text` and `jd_text` (Python `len` on Unicode strings). | `40000` |
-| `LOG_LEVEL` | Logging verbosity. | `INFO` |
+| `GEMINI_MODEL` | Model id for the ADK `Agent` (`app/agents/resume_agent/agent.py`). | `gemini-2.5-flash` |
+| `VERTEX_PROJECT_ID` | Vertex project override for `aiplatform.init`. | empty (use ADC project) |
+| `VERTEX_LOCATION` | Vertex region (required for Agent Engine). | empty (must be set for real calls if not implied by your setup) |
+| `REQUEST_TIMEOUT_SECONDS` | End-to-end deadline for `POST /v1/analyze` (includes streaming). | `30` |
+| `INPUT_TEXT_CHAR_LIMIT` | Max `len()` per `resume_text` and `jd_text`. | `40000` |
+| `LOG_LEVEL` | Logging level. | `INFO` |
+| `RATE_LIMIT_ENABLED` | In-memory token bucket per client IP (excluding `/health`). | `false` |
+| `RATE_LIMIT_RPS` | Refill rate (tokens/s) when enabled. | `1.0` |
+| `RATE_LIMIT_BURST` | Burst size when enabled. | `3` |
+
+**Credentials:** The gap analyzer uses **Google Application Default Credentials** and Vertex AI / Agent Engine, not a `GEMINI_API_KEY` field in app settings. Local dev typically uses `gcloud auth application-default login` (or a service account) plus a valid Vertex location.
 
 ---
 
 ## `GET /health`
 
-**Purpose:** Liveness. Does not verify downstream dependencies (e.g. Gemini).
+Liveness only; does not check Gemini/Vertex.
 
-**Response:** `200 OK`
-
-```json
-{ "status": "ok" }
-```
-
-**OpenAPI note:** The handler returns an untyped `dict`; the generated schema may be looser than this example.
+**200** — `{"status":"ok"}` (`HealthResponse`).
 
 ---
 
-## `POST /analyze`
+## `POST /v1/analyze`
 
-**Purpose:** Analyze resume text against a job description and return match score, structured gaps, request outcome, and match tier.
+Runs gap analysis (ADK agent on Vertex) and returns match score, gaps, outcome, and tier.
 
 ### Request body
 
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `resume_text` | string | Required. `min_length` 1 (non-empty). Max length `INPUT_TEXT_CHAR_LIMIT` (enforced in route → **400** if exceeded). |
+| Field | Type | Rules |
+|-------|------|--------|
+| `user_id` | string | Required, non-empty (`min_length=1`). Passed to the agent stream. |
+| `resume_text` | string | Required, non-empty; max `INPUT_TEXT_CHAR_LIMIT` → **400** if exceeded. |
 | `jd_text` | string | Same as `resume_text`. |
 
-Unknown top-level JSON keys are **ignored** (Pydantic default); the API does not reject extra properties.
+Extra JSON keys are ignored (Pydantic default).
 
-### Success response
+### Success — **200 OK**
 
-**`200 OK`** — body matches `AnalyzeResponse`.
+Body: `AnalyzeResponse`.
 
-**Semantics:** For **`200 OK`**, `status` is always **`success`**, including when `match_tier` is `insufficient_data` (inputs too sparse to map requirements to claims, but the response is still a valid analysis). Failures such as timeouts, provider errors, or internal bugs are expressed with **HTTP 4xx/5xx** only; clients must not rely on a `200` body with `status: "error"` in the MVP contract. The schema allows `error` for forward compatibility but the service does not return it on success responses today.
+| Field | Notes |
+|-------|--------|
+| `match_score` | int, 0–100 |
+| `gaps` | `technical_skills`, `experience`, `soft_skills`, `education`, `certification` — each a `string[]` |
+| `status` | `success` on all **200** responses today (`error` reserved) |
+| `match_tier` | `strong_match` \| `moderate_match` \| `weak_match` \| `insufficient_data` |
 
-| Field | Type | Constraints |
-|-------|------|-------------|
-| `match_score` | integer | `0`–`100` inclusive |
-| `gaps` | object | See below |
-| `status` | string (enum) | `success` or `error` (`success` on all **`200 OK`** responses today) |
-| `match_tier` | string (enum) | One of: `strong_match`, `moderate_match`, `weak_match`, `insufficient_data` |
+On **200**, `status` is always `success`, including when `match_tier` is `insufficient_data`.
 
-**`gaps` object:**
+### Errors
 
-| Field | Type | Notes |
-|-------|------|--------|
-| `technical_skills` | array of strings | Default empty array |
-| `experience` | array of strings | Default empty array |
-| `soft_skills` | array of strings | Default empty array |
-| `education` | array of strings | Default empty array |
-| `certification` | array of strings | Default empty array |
+| Status | When | Body |
+|--------|------|------|
+| **400** | Field over char limit | `{"detail": "<message>"}` |
+| **422** | Invalid JSON, missing fields, empty strings, wrong types | FastAPI validation `detail` |
+| **429** | Rate limit (when enabled) | `{"detail":"rate_limited"}` |
+| **500** | Unhandled internal error | `{"detail":"internal_error"}` |
+| **502** | Model output not valid JSON / schema | `{"detail":"invalid_model_output"}` |
+| **503** | Quota, unavailable, or other Google API error | `{"detail":"provider_quota_exhausted"}`, `provider_unavailable`, or `provider_error` |
+| **504** | App timeout | `{"detail":"request_timeout"}` |
 
-### Error responses
-
-| Status | When | Body shape |
-|--------|------|------------|
-| **400** | Either text field longer than `INPUT_TEXT_CHAR_LIMIT`. | FastAPI default: `{"detail": "<message>"}` (string or structured for `HTTPException`). |
-| **422** | Invalid JSON, missing fields, wrong types, or empty strings for required strings. | FastAPI/Pydantic validation error `detail` (typically a list of error objects). |
-| **500** | Unhandled `RuntimeError` (global handler). | `{"detail": "<message>"}` |
-
-Other server or framework errors may appear as **500** without this exact shape.
+Other failures may appear as **500** without the exact shapes above.
 
 ---
 
-## Behavior coverage
+## Implementation notes
 
-### Implemented today
+| Topic | Status |
+|-------|--------|
+| Validation, `response_model`, timeouts | Implemented |
+| Max HTTP body size | Configure at proxy / platform |
+| `/health` vs dependency checks | `/health` does not probe Vertex |
+| Model output must match `AnalyzeResponse` | Enforced in analyzer; bad output → **502** |
 
-| Concern | Behavior |
-|---------|----------|
-| Request field presence, types, non-empty strings | Pydantic → **422** |
-| Per-field character limit | Route → **400** with explanatory `detail` |
-| Success JSON shape for analyze | `response_model=AnalyzeResponse` |
-| Startup without API key (non-test) | `RuntimeError` during lifespan → process does not serve |
-| Basic liveness | **`GET /health`** |
-
-### Not implemented but critical (before production / real LLM integration)
-
-| Concern | Status |
-|---------|--------|
-| Outbound timeout for model/API calls | `REQUEST_TIMEOUT_SECONDS` exists but is not applied to HTTP or Gemini yet. |
-| Provider errors (quota, auth, 5xx, network) | No dedicated mapping; placeholder analyzer does not call Gemini. |
-| Guaranteed conformance of model output to `AnalyzeResponse` | Required once the analyzer returns LLM output; invalid structured output must not yield a misleading **200**. |
-| Maximum total HTTP request body size | Not enforced in application code; configure at reverse proxy or platform. |
-
-### Not implemented; importance depends on product
-
-| Concern | Notes |
-|---------|--------|
-| Whitespace-only strings (e.g. `"   "`) | Pass `min_length=1` today. |
-| Reject unknown JSON fields | Would require Pydantic `extra="forbid"` (or equivalent). |
-| Readiness vs liveness | `/health` does not check Gemini connectivity. |
-| Rate limiting | Not in app; use gateway if exposed publicly. |
+Request logs include path, method, status — **not** resume/JD bodies. Treat input text as sensitive. Responses echo `x-request-id` for correlation.
 
 ---
 
-## Operational notes
+## Cloud Run (demo)
 
-- Request logging records path, method, and status code only—not request bodies (avoid logging resume/JD content).
-- Treat resume and job description text as **sensitive** in clients, logs, and support tooling.
+To limit cost for an unauthenticated demo: low `max-instances`, `min-instances=0`, timeout slightly above `REQUEST_TIMEOUT_SECONDS`, conservative Vertex quotas, billing alerts.
