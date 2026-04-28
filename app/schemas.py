@@ -1,6 +1,9 @@
 from enum import StrEnum
+from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
+
+from app.config import get_settings
 
 
 class OutcomeStatus(StrEnum):
@@ -20,6 +23,14 @@ class AnalyzeRequest(BaseModel):
     resume_text: str = Field(..., min_length=1)
     jd_text: str = Field(..., min_length=1)
 
+    @field_validator("resume_text", "jd_text")
+    @classmethod
+    def validate_text_length(cls, value: str, info: ValidationInfo) -> str:
+        limit = get_settings().input_text_char_limit
+        if len(value) > limit:
+            raise ValueError(f"{info.field_name} exceeds maximum length of {limit}")
+        return value
+
 
 class Gaps(BaseModel):
     technical_skills: list[str] = Field(default_factory=list)
@@ -34,7 +45,7 @@ class Gaps(BaseModel):
 class AnalyzeResponse(BaseModel):
     match_score: int = Field(..., ge=0, le=100)
     gaps: Gaps
-    status: OutcomeStatus
+    status: Literal[OutcomeStatus.SUCCESS]
     match_tier: MatchTier
 
 

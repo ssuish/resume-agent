@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 import anyio
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.config import get_settings
 from app.schemas import AnalyzeResponse, Gaps, HealthResponse, MatchTier, OutcomeStatus
@@ -28,7 +29,7 @@ def main_module(monkeypatch: pytest.MonkeyPatch) -> Any:
         return AnalyzeResponse(
             match_score=0,
             gaps=Gaps(),
-            status=OutcomeStatus.ERROR,
+            status=OutcomeStatus.SUCCESS,
             match_tier=MatchTier.INSUFFICIENT_DATA,
         )
 
@@ -126,10 +127,11 @@ def test_analyze_rejects_resume_text_over_limit(main_module: Any) -> None:
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {
-        "detail": f"resume_text exceeds maximum length of {limit}"
-    }
+    assert response.status_code == 422
+    assert any(
+        f"resume_text exceeds maximum length of {limit}" in issue["msg"]
+        for issue in response.json()["detail"]
+    )
 
 
 def test_analyze_rejects_jd_text_over_limit(main_module: Any) -> None:
@@ -147,8 +149,28 @@ def test_analyze_rejects_jd_text_over_limit(main_module: Any) -> None:
         },
     )
 
-    assert response.status_code == 400
-    assert response.json() == {"detail": f"jd_text exceeds maximum length of {limit}"}
+    assert response.status_code == 422
+    assert any(
+        f"jd_text exceeds maximum length of {limit}" in issue["msg"]
+        for issue in response.json()["detail"]
+    )
+
+
+def test_analyze_response_status_is_success_only() -> None:
+    AnalyzeResponse(
+        match_score=80,
+        gaps=Gaps(),
+        status=OutcomeStatus.SUCCESS,
+        match_tier=MatchTier.MODERATE_MATCH,
+    )
+
+    with pytest.raises(ValidationError):
+        AnalyzeResponse(
+            match_score=80,
+            gaps=Gaps(),
+            status=OutcomeStatus.ERROR,
+            match_tier=MatchTier.MODERATE_MATCH,
+        )
 
 
 def test_analyze_happy_path_delegates_to_analyzer(

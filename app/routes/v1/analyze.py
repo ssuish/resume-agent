@@ -22,18 +22,6 @@ async def analyze(
     settings: Settings = Depends(get_settings),
     analyzer: GapAnalyzer = Depends(get_analyzer),
 ) -> AnalyzeResponse:
-    if len(payload.resume_text) > settings.input_text_char_limit:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"resume_text exceeds maximum length of {settings.input_text_char_limit}",
-        )
-
-    if len(payload.jd_text) > settings.input_text_char_limit:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"jd_text exceeds maximum length of {settings.input_text_char_limit}",
-        )
-
     try:
         with anyio.fail_after(settings.request_timeout_seconds):
             return await analyzer.analyze(
